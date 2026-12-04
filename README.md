@@ -82,6 +82,16 @@ yay -S onionscan-bin   # or: paru -S onionscan-bin
 
 [`onionscan-bin`](https://aur.archlinux.org/packages/onionscan-bin) is community-maintained and installs the release binary.
 
+### Scoop (Windows)
+
+```shell
+scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
+```
+
+```shell
+scoop install onionscan
+```
+
 ### Go
 
 ```shell
