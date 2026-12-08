@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- CI runs the E2E suite with the latest atago release instead of a pinned version.
+
 ## v0.2.7 - 2026-11-19
 
 ### Changed
