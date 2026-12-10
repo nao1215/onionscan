@@ -5,6 +5,7 @@
 ### Changed
 
 - CI runs the E2E suite with the latest atago release instead of a pinned version.
+- `golang.org/x/net` is updated from v0.63.0 to v0.65.0, which fixes CVE-2026-97047 and CVE-2026-97044 reported by Trivy.
 
 ## v0.2.7 - 2026-11-19
 
