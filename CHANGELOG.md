@@ -5,7 +5,7 @@
 ### Changed
 
 - CI runs the E2E suite with the latest atago release instead of a pinned version.
-- `golang.org/x/net` is updated from v0.63.0 to v0.65.0, which fixes CVE-2026-97047 and CVE-2026-97044 reported by Trivy.
+- `golang.org/x/net` is updated from v0.63.0 to v0.65.0, the fixed version for CVE-2026-97047 and CVE-2026-97044 that Trivy reports against `go.mod`. The copy of this code inside the Go standard library is fixed by the Go toolchain; release binaries are built with the latest stable Go.
 
 ## v0.2.7 - 2026-11-19
 
