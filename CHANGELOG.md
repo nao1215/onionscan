@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Building from source now needs Go 1.26.12 or later (was 1.26.11). Go 1.26.12 fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, which govulncheck finds reachable from onionscan on the earlier patch.
 - CI runs the E2E suite with the latest atago release instead of a pinned version.
 - `golang.org/x/net` is updated from v0.63.0 to v0.65.0, the fixed version for CVE-2026-97047 and CVE-2026-97044 that Trivy reports against `go.mod`. The copy of this code inside the Go standard library is fixed by the Go toolchain; release binaries are built with the latest stable Go.
 
