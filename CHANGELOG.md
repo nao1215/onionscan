@@ -8,6 +8,16 @@
 - CI runs the E2E suite with the latest atago release instead of a pinned version.
 - `golang.org/x/net` is updated from v0.63.0 to v0.65.0, the fixed version for CVE-2026-97047 and CVE-2026-97044 that Trivy reports against `go.mod`. The copy of this code inside the Go standard library is fixed by the Go toolchain; release binaries are built with the latest stable Go.
 
+### Fixed
+
+- `onionscan scan --json` prints only the report to stdout, so the output can be piped to a JSON parser. Progress messages such as `Scanning ...` now go to stderr, in every output format.
+- A service whose ports all refuse the connection is reported as unreachable. Before, its status was `Complete` with 0 findings, the same as a service without problems. JSON reports have a new `unreachable` key at the top level and in `simple_report`. The exit code is still 0.
+- Scans report findings that used to be dropped as duplicates of another one, for example a missing `X-Frame-Options` or `X-Content-Type-Options` header and the SMTP banner.
+- Every finding from the HTTP, TLS, SSH, FTP, SMTP and database checks has a `type` in JSON reports, where it was empty before. Because of this, the first `onionscan compare` against a scan made by an earlier version lists these findings once as resolved and once as new.
+- Reports list the detected services when there are findings. Markdown reports said `No network services detected.` as soon as a scan had one finding, and the terminal report left the section out.
+- Markdown reports show a recommendation for the findings that have one. The column always held `-` before. JSON findings now carry `impact` and `recommendation` too.
+- Reports no longer suggest coin mixers for Bitcoin and Ethereum addresses.
+
 ## v0.2.7 - 2026-11-19
 
 ### Changed
