@@ -107,7 +107,12 @@ func (p *Pipeline) AddSteps(steps ...Step) {
 //
 // Returns the first error encountered if continueOnError is false,
 // or nil if all steps complete (errors are recorded in report).
+//
+// The summary in the report is completed on every return path, so it also
+// describes a scan that was cancelled or stopped by an error.
 func (p *Pipeline) Execute(ctx context.Context, report *model.OnionScanReport) error {
+	defer report.CompleteSummary()
+
 	for _, step := range p.steps {
 		// Check for cancellation before starting each step
 		select {
