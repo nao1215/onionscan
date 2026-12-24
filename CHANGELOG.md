@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.3.0 - 2026-12-24
+
 ### Changed
 
 - Building from source now needs Go 1.26.12 or later (was 1.26.11). Go 1.26.12 fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, which govulncheck finds reachable from onionscan on the earlier patch.
