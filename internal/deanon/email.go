@@ -10,6 +10,25 @@ import (
 
 const analyzerTypeEmail = "email"
 
+// urlUserinfo matches a URL scheme and the "user:password@" that follows it.
+// The slashes may be escaped as in JSON (https:\/\/).
+var urlUserinfo = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.\-]*:\\?/\\?/[^\s/?#"'<>]*@`)
+
+// removeURLUserinfo drops the userinfo from the URLs in content, because
+// "password@host" looks like an email address. mailto://alice@example.com is
+// a common typo for a mailto link, so its address is kept.
+func removeURLUserinfo(content string) string {
+	// An escaped quote ends a URL just as a plain one does.
+	content = strings.ReplaceAll(content, "&quot;", `"`)
+	return urlUserinfo.ReplaceAllStringFunc(content, func(match string) string {
+		scheme, _, _ := strings.Cut(match, ":")
+		if strings.EqualFold(scheme, "mailto") {
+			return match
+		}
+		return scheme + "://"
+	})
+}
+
 // EmailAnalyzer detects email addresses in page content.
 // Email addresses are significant deanonymization vectors as they
 // often contain real names or can be traced to individuals.
@@ -63,7 +82,7 @@ func (a *EmailAnalyzer) Analyze(ctx context.Context, data *AnalysisData) ([]mode
 		}
 
 		// Search in page snapshot
-		emails := a.emailRegex.FindAllString(page.Snapshot, -1)
+		emails := a.emailRegex.FindAllString(removeURLUserinfo(page.Snapshot), -1)
 
 		for _, email := range emails {
 			email = strings.ToLower(email)

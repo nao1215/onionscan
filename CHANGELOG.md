@@ -17,6 +17,7 @@
 - Reports list the detected services when there are findings. Markdown reports said `No network services detected.` as soon as a scan had one finding, and the terminal report left the section out.
 - Markdown reports show a recommendation for the findings that have one. The column always held `-` before. JSON findings now carry `impact` and `recommendation` too.
 - Reports no longer suggest coin mixers for Bitcoin and Ethereum addresses.
+- Credentials in a URL, such as `postgres://user:password@db.example.net/orders`, are no longer reported as an email address. The finding was wrong, and it put the password in the report and the scan history.
 
 ## v0.2.7 - 2026-11-19
 
