@@ -107,6 +107,8 @@ scenarios:
       - assert:
           exit_code: 0
           stdout:
+            empty: true
+          stderr:
             contains:
               - "Starting batch scan of 2 targets"
               - "Batch scan completed"
@@ -129,6 +131,8 @@ scenarios:
       - assert:
           exit_code: 0
           stdout:
+            empty: true
+          stderr:
             contains:
               - "Starting embedded Tor daemon"
               - "Embedded Tor daemon started successfully"
