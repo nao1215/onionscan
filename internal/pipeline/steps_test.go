@@ -781,7 +781,7 @@ func TestProtocolFindingsAreKept(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	var got []string
+	got := make([]string, 0, len(report.SimpleReport.Findings))
 	for _, f := range report.SimpleReport.Findings {
 		got = append(got, f.Title)
 	}

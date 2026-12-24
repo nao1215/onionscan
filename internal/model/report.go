@@ -301,6 +301,16 @@ func (r *OnionScanReport) AddFinding(finding Finding) {
 		}
 	}
 
+	// The severity stays the one the check decided on.
+	if info, ok := lookupFindingInfo(finding.Type); ok {
+		if finding.Impact == "" {
+			finding.Impact = info.Impact
+		}
+		if finding.Recommendation == "" {
+			finding.Recommendation = info.Recommendation
+		}
+	}
+
 	r.SimpleReport.Findings = append(r.SimpleReport.Findings, finding)
 
 	// Update severity counts

@@ -251,7 +251,7 @@ func (w *MarkdownWriter) writeFindingsTable(md *markdown.Markdown, findings []mo
 			f.Title,
 			truncateString(value, 50),
 			truncateString(location, 40),
-			truncateString(rec, 60),
+			rec,
 		}
 	}
 

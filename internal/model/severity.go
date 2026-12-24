@@ -59,6 +59,11 @@ type FindingInfo struct {
 	Severity       Severity
 	Impact         string
 	Recommendation string
+
+	// aliases lists other finding types that report the same problem under a
+	// name of their own. A type that is neither a key nor an alias gets no
+	// impact and no recommendation.
+	aliases []string
 }
 
 // findingInfoMapping maps finding types to their metadata.
@@ -75,11 +80,13 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityCritical,
 		Impact:         "The Tor hidden service private key is exposed, allowing attackers to impersonate the service or decrypt traffic.",
 		Recommendation: "Immediately rotate the hidden service keys and remove the exposed key file from public access.",
+		aliases:        []string{"tor_v3_private_key"},
 	},
 	"private_key_v2": {
 		Severity:       SeverityCritical,
 		Impact:         "The Tor hidden service private key is exposed. V2 onion services are deprecated and insecure.",
 		Recommendation: "Migrate to V3 onion services immediately and rotate all keys.",
+		aliases:        []string{"tor_v2_private_key"},
 	},
 	"clearnet_ip": {
 		Severity:       SeverityCritical,
@@ -112,26 +119,31 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityHigh,
 		Impact:         "Google Analytics sends visitor data to Google servers, potentially correlating Tor users.",
 		Recommendation: "Remove Google Analytics. Use self-hosted analytics like Matomo with anonymization enabled.",
+		aliases:        []string{"analytics_google_analytics_ga4"},
 	},
 	"google_analytics_ua": {
 		Severity:       SeverityHigh,
 		Impact:         "Google Analytics (Universal Analytics) sends visitor data to Google, enabling user tracking.",
 		Recommendation: "Remove Google Analytics. Consider privacy-preserving alternatives.",
+		aliases:        []string{"analytics_google_analytics_ua"},
 	},
 	"meta_pixel": {
 		Severity:       SeverityHigh,
 		Impact:         "Meta Pixel tracks users and sends data to Facebook/Meta servers.",
 		Recommendation: "Remove Meta Pixel to protect user privacy.",
+		aliases:        []string{"analytics_facebook_pixel"},
 	},
 	"cloudflare_detected": {
 		Severity:       SeverityHigh,
 		Impact:         "Cloudflare acts as a man-in-the-middle and can see all traffic, potentially logging real IPs.",
 		Recommendation: "Avoid using Cloudflare for anonymous services. Host directly via Tor.",
+		aliases:        []string{"cloudflare_header", "cloudflare_server"},
 	},
 	"aws_s3": {
 		Severity:       SeverityHigh,
 		Impact:         "AWS S3 bucket usage links the service to an AWS account, potentially revealing identity.",
 		Recommendation: "Self-host static assets or use anonymous hosting alternatives.",
+		aliases:        []string{"aws_s3_bucket"},
 	},
 	"aws_cloudfront": {
 		Severity:       SeverityHigh,
@@ -142,6 +154,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityHigh,
 		Impact:         "AWS API Gateway links the service to an AWS account with detailed access logs.",
 		Recommendation: "Host APIs directly on the hidden service without AWS intermediaries.",
+		aliases:        []string{"aws_api_gateway"},
 	},
 	"external_api": {
 		Severity:       SeverityHigh,
@@ -152,6 +165,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityHigh,
 		Impact:         "CSP references external domains that will receive requests from visitors.",
 		Recommendation: "Self-host all resources and update CSP to only allow same-origin content.",
+		aliases:        []string{"csp_cdn", "csp_external_allowed", "csp_external_domain"},
 	},
 	"redis_unauthenticated": {
 		Severity:       SeverityHigh,
@@ -184,6 +198,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityMedium,
 		Impact:         "Email addresses can be used to correlate identities across services.",
 		Recommendation: "Use anonymous email services or remove email addresses from public pages.",
+		aliases:        []string{"email"},
 	},
 	"social_telegram": {
 		Severity:       SeverityMedium,
@@ -194,6 +209,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityMedium,
 		Impact:         "Twitter/X links may reveal operator identity or correlate with other activities.",
 		Recommendation: "Avoid linking to identifiable social media accounts.",
+		aliases:        []string{"social_twitter_handle"},
 	},
 	"social_github": {
 		Severity:       SeverityMedium,
@@ -214,11 +230,13 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityMedium,
 		Impact:         "Matomo tracking collects visitor data, though typically self-hosted.",
 		Recommendation: "Enable IP anonymization and minimize data collection in Matomo settings.",
+		aliases:        []string{"analytics_matomo"},
 	},
 	"clarity_tracking": {
 		Severity:       SeverityMedium,
 		Impact:         "Microsoft Clarity sends session recordings to Microsoft servers.",
 		Recommendation: "Remove Clarity tracking to protect visitor privacy.",
+		aliases:        []string{"analytics_clarity"},
 	},
 	"open_directory": {
 		Severity:       SeverityMedium,
@@ -229,11 +247,13 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityMedium,
 		Impact:         "Server version disclosure helps attackers identify vulnerable software.",
 		Recommendation: "Configure server to hide version information in headers.",
+		aliases:        []string{"http_server_version", "nginx_version", "openssl_version", "php_version"},
 	},
 	"x_powered_by": {
 		Severity:       SeverityMedium,
 		Impact:         "X-Powered-By header reveals technology stack for targeted attacks.",
 		Recommendation: "Remove or suppress the X-Powered-By header.",
+		aliases:        []string{"http_x_powered_by"},
 	},
 	"virtual_host": {
 		Severity:       SeverityMedium,
@@ -254,6 +274,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityMedium,
 		Impact:         "Exposed GraphQL endpoints may leak schema and data through introspection.",
 		Recommendation: "Disable introspection in production and implement proper authorization.",
+		aliases:        []string{"graphql_introspection"},
 	},
 	"api_endpoint": {
 		Severity:       SeverityMedium,
@@ -269,6 +290,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityMedium,
 		Impact:         "Signal links may correlate with phone numbers or identities.",
 		Recommendation: "Use anonymous communication methods without phone number requirements.",
+		aliases:        []string{"social_signal"},
 	},
 	"session_id_link": {
 		Severity:       SeverityMedium,
@@ -286,6 +308,15 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityLow,
 		Impact:         "EXIF metadata in images may contain location, device, or timestamp information.",
 		Recommendation: "Strip EXIF metadata from all images before publishing.",
+		aliases: []string{
+			"exif_author",
+			"exif_camera",
+			"exif_computer",
+			"exif_datetime",
+			"exif_gps",
+			"exif_serial",
+			"exif_software",
+		},
 	},
 	"ssh_fingerprint": {
 		Severity:       SeverityLow,
@@ -296,21 +327,25 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityLow,
 		Impact:         "TLS certificate details may reveal organization or domain information.",
 		Recommendation: "Use self-signed certificates without identifying information.",
+		aliases:        []string{"tls_certificate_domain", "tls_certificate_email"},
 	},
 	"ftp_banner": {
 		Severity:       SeverityLow,
 		Impact:         "FTP banner may reveal server software and version.",
 		Recommendation: "Customize or disable FTP banner messages.",
+		aliases:        []string{"ftp_file_path", "ftp_hostname"},
 	},
 	"smtp_banner": {
 		Severity:       SeverityLow,
 		Impact:         "SMTP banner may reveal mail server software and hostname.",
 		Recommendation: "Configure generic SMTP banner without identifying information.",
+		aliases:        []string{"smtp_hostname", "smtp_version"},
 	},
 	"x_frame_options": {
 		Severity:       SeverityLow,
 		Impact:         "Missing X-Frame-Options allows clickjacking attacks.",
 		Recommendation: "Add X-Frame-Options: DENY or SAMEORIGIN header.",
+		aliases:        []string{"http_missing_x_frame_options"},
 	},
 	"server_timing": {
 		Severity:       SeverityLow,
@@ -320,9 +355,9 @@ var findingInfoMapping = map[string]FindingInfo{
 
 	// INFO - No direct anonymity risk
 	"bitcoin_address_legacy": {
-		Severity:       SeverityInfo,
-		Impact:         "Bitcoin address found. Transactions are publicly visible on the blockchain.",
-		Recommendation: "Consider using privacy-focused cryptocurrencies or mixing services.",
+		Severity: SeverityInfo,
+		Impact:   "Bitcoin address found. Transactions are publicly visible on the blockchain.",
+		aliases:  []string{"crypto_bitcoin_legacy"},
 	},
 	"bitcoin_address_segwit": {
 		Severity:       SeverityInfo,
@@ -333,6 +368,7 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityInfo,
 		Impact:         "Bech32 Bitcoin address found. All transactions are blockchain-visible.",
 		Recommendation: "Rotate addresses regularly and avoid address reuse.",
+		aliases:        []string{"crypto_bitcoin_bech32"},
 	},
 	"bitcoin_address_taproot": {
 		Severity:       SeverityInfo,
@@ -343,11 +379,12 @@ var findingInfoMapping = map[string]FindingInfo{
 		Severity:       SeverityInfo,
 		Impact:         "Monero address found. Monero provides strong transaction privacy.",
 		Recommendation: "Monero is privacy-preserving by default. No action needed.",
+		aliases:        []string{"crypto_monero"},
 	},
 	"ethereum_address": {
-		Severity:       SeverityInfo,
-		Impact:         "Ethereum address found. All transactions are publicly visible.",
-		Recommendation: "Consider using privacy tools like Tornado Cash alternatives.",
+		Severity: SeverityInfo,
+		Impact:   "Ethereum address found. All transactions are publicly visible.",
+		aliases:  []string{"crypto_ethereum"},
 	},
 	"pgp_key": {
 		Severity:       SeverityInfo,
@@ -379,6 +416,28 @@ var findingInfoMapping = map[string]FindingInfo{
 		Impact:         "Sitemap found. Reveals site structure to search engines.",
 		Recommendation: "Ensure sitemap only lists intended public pages.",
 	},
+}
+
+// findingInfoByAlias finds the entries of findingInfoMapping by their aliases.
+var findingInfoByAlias = indexFindingInfoAliases()
+
+func indexFindingInfoAliases() map[string]FindingInfo {
+	index := make(map[string]FindingInfo)
+	for _, info := range findingInfoMapping {
+		for _, alias := range info.aliases {
+			index[alias] = info
+		}
+	}
+	return index
+}
+
+// lookupFindingInfo returns the entry for a finding type or for its alias.
+func lookupFindingInfo(findingType string) (FindingInfo, bool) {
+	if info, ok := findingInfoMapping[findingType]; ok {
+		return info, true
+	}
+	info, ok := findingInfoByAlias[findingType]
+	return info, ok
 }
 
 // GetSeverity returns the severity level for a finding type.

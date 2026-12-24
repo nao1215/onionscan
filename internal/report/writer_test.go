@@ -934,6 +934,23 @@ func TestMarkdownWriterWithError(t *testing.T) {
 	})
 }
 
+// TestMarkdownWriterRecommendation checks that the advice is printed in full.
+func TestMarkdownWriterRecommendation(t *testing.T) {
+	t.Parallel()
+
+	report := model.NewOnionScanReport("test.onion")
+	report.AddFinding(model.Finding{Type: "email", Title: "Email Address Found", Severity: model.SeverityHigh})
+	want := model.GetFindingInfo("email_address").Recommendation
+
+	var buf bytes.Buffer
+	if _, err := NewMarkdownWriter(&buf).Write(report); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(buf.String(), want) {
+		t.Errorf("report does not contain %q:\n%s", want, buf.String())
+	}
+}
+
 // TestUnreachableServiceStatus checks that every format says when no port
 // accepted a connection, and that a normal scan keeps its status.
 func TestUnreachableServiceStatus(t *testing.T) {
