@@ -67,6 +67,7 @@ func (s *MongoDBScanner) Scan(ctx context.Context, target string) (*ScanResult, 
 	result.Detected = true
 
 	result.AddFinding(Finding{
+		Type:        "mongodb_detected",
 		Title:       "MongoDB Server Detected",
 		Description: "A MongoDB server is listening on port 27017. Ensure authentication is enabled and access is restricted.",
 		Severity:    model.SeverityMedium,
@@ -141,6 +142,7 @@ func (s *RedisScanner) Scan(ctx context.Context, target string) (*ScanResult, er
 		// Check for PONG response (unauthenticated access)
 		if strings.Contains(strings.ToUpper(response), "PONG") {
 			result.AddFinding(Finding{
+				Type:        "redis_unauthenticated",
 				Title:       "Redis Server Allows Unauthenticated Access",
 				Description: "Redis server responds to PING without authentication. This is a critical security issue as the database can be read and modified by anyone.",
 				Severity:    model.SeverityCritical,
@@ -150,6 +152,7 @@ func (s *RedisScanner) Scan(ctx context.Context, target string) (*ScanResult, er
 		} else if strings.Contains(strings.ToUpper(response), "NOAUTH") ||
 			strings.Contains(strings.ToUpper(response), "ERR") {
 			result.AddFinding(Finding{
+				Type:        "redis_detected",
 				Title:       "Redis Server Detected (Authentication Required)",
 				Description: "Redis server is running with authentication enabled.",
 				Severity:    model.SeverityInfo,
@@ -205,6 +208,7 @@ func (s *PostgreSQLScanner) Scan(ctx context.Context, target string) (*ScanResul
 	result.Detected = true
 
 	result.AddFinding(Finding{
+		Type:        "postgresql_detected",
 		Title:       "PostgreSQL Server Detected",
 		Description: "A PostgreSQL server is listening on port 5432. Ensure authentication is properly configured.",
 		Severity:    model.SeverityMedium,
@@ -269,6 +273,7 @@ func (s *MySQLScanner) Scan(ctx context.Context, target string) (*ScanResult, er
 	n, err := conn.Read(buf)
 	if err != nil {
 		result.AddFinding(Finding{
+			Type:        "mysql_detected",
 			Title:       "MySQL/MariaDB Server Detected",
 			Description: "A MySQL or MariaDB server is listening on port 3306.",
 			Severity:    model.SeverityMedium,
@@ -304,6 +309,7 @@ func (s *MySQLScanner) Scan(ctx context.Context, target string) (*ScanResult, er
 			}
 
 			result.AddFinding(Finding{
+				Type:        "mysql_version",
 				Title:       "MySQL/MariaDB Version Disclosed",
 				Description: "The database server discloses its version in the handshake.",
 				Severity:    model.SeverityLow,

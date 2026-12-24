@@ -939,6 +939,102 @@ func TestRunBatchScanWithUnavailableProxy(t *testing.T) {
 	}
 }
 
+// captureStdout returns what fn writes to os.Stdout. Tests that use it must not
+// call t.Parallel, because os.Stdout is shared by the whole process.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "stdout")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("create stdout file: %v", err)
+	}
+	oldStdout := os.Stdout
+	os.Stdout = f
+	defer func() { os.Stdout = oldStdout }()
+
+	fn()
+
+	if err := f.Close(); err != nil {
+		t.Fatalf("close stdout file: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read stdout file: %v", err)
+	}
+	return string(data)
+}
+
+// TestScanStdoutHoldsOnlyTheReport checks that progress messages stay out of
+// stdout, so that a JSON report written there can be piped to another program.
+func TestScanStdoutHoldsOnlyTheReport(t *testing.T) {
+	const target = "p53lf57qovyuvwsc6xnrppyply3vtqm7l6pcobkmyqsiofyeznfu5uqd.onion"
+	logger := slog.New(slog.DiscardHandler)
+	client, err := tor.NewClient("127.0.0.1:1", 100*time.Millisecond)
+	if err != nil {
+		t.Fatalf("create Tor client: %v", err)
+	}
+	newConfig := func(targets ...string) *config.Config {
+		cfg := config.NewConfig()
+		cfg.Targets = targets
+		cfg.Timeout = 100 * time.Millisecond
+		cfg.CrawlDelay = 0
+		cfg.JSONReport = true
+		return cfg
+	}
+
+	t.Run("single scan", func(t *testing.T) {
+		out := captureStdout(t, func() {
+			if err := runSequentialScan(context.Background(), newConfig(target), client, nil, logger); err != nil {
+				t.Errorf("scan failed: %v", err)
+			}
+		})
+		var got model.OnionScanReport
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+		}
+		if got.HiddenService != target {
+			t.Errorf("hidden service = %q, want %q", got.HiddenService, target)
+		}
+	})
+
+	t.Run("batch scan", func(t *testing.T) {
+		cfg := newConfig(target, target)
+		cfg.BatchSize = 2
+		out := captureStdout(t, func() {
+			if err := runBatchScan(context.Background(), cfg, client, nil, logger); err != nil {
+				t.Errorf("batch scan failed: %v", err)
+			}
+		})
+		dec := json.NewDecoder(strings.NewReader(out))
+		reports := 0
+		for dec.More() {
+			var got model.OnionScanReport
+			if err := dec.Decode(&got); err != nil {
+				t.Fatalf("stdout is not a stream of JSON documents: %v\n%s", err, out)
+			}
+			reports++
+		}
+		if reports != 2 {
+			t.Errorf("got %d reports, want 2", reports)
+		}
+	})
+
+	t.Run("embedded Tor startup", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir()) // no tor binary, so startup fails at once
+		cfg := newConfig(target)
+		cfg.TorStartupTimeout = time.Second
+		out := captureStdout(t, func() {
+			if _, _, err := startEmbeddedTor(context.Background(), cfg, logger); err == nil {
+				t.Error("expected embedded Tor to fail without a tor binary")
+			}
+		})
+		if out != "" {
+			t.Errorf("startup messages were written to stdout: %q", out)
+		}
+	})
+}
+
 func TestCreatePipelineForTargetWithSiteOptions(t *testing.T) {
 	t.Parallel()
 

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/nao1215/onionscan/internal/model"
@@ -279,6 +280,87 @@ func TestPipelineExecute(t *testing.T) {
 		}
 		if report.ErrorMessage != expectedErr.Error() {
 			t.Errorf("expected error message %q, got %q", expectedErr.Error(), report.ErrorMessage)
+		}
+	})
+}
+
+// TestPipelineExecuteCompletesSummary checks that the summary shown to the user
+// reflects the whole scan, not only the moment the first finding was added.
+func TestPipelineExecuteCompletesSummary(t *testing.T) {
+	t.Parallel()
+
+	addFinding := func(report *model.OnionScanReport) {
+		report.WebDetected = true
+		report.AddFinding(model.Finding{Type: "test_finding", Title: "Test", Severity: model.SeverityLow})
+	}
+
+	t.Run("services and pages found after the first finding", func(t *testing.T) {
+		t.Parallel()
+
+		p := New()
+		p.AddSteps(
+			&mockStep{name: "http", doFunc: func(_ context.Context, report *model.OnionScanReport) error {
+				addFinding(report)
+				return nil
+			}},
+			&mockStep{name: "ssh", doFunc: func(_ context.Context, report *model.OnionScanReport) error {
+				report.SSHDetected = true
+				report.CrawledPages = []*model.Page{{URL: "http://test.onion/"}, {URL: "http://test.onion/a"}}
+				return nil
+			}},
+		)
+		report := model.NewOnionScanReport("test.onion")
+		if err := p.Execute(context.Background(), report); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got, want := report.SimpleReport.DetectedServices, []string{"HTTP (80)", "SSH (22)"}; !slices.Equal(got, want) {
+			t.Errorf("detected services = %q, want %q", got, want)
+		}
+		if got := report.SimpleReport.PagesCrawled; got != 2 {
+			t.Errorf("pages crawled = %d, want 2", got)
+		}
+		if got := report.SimpleReport.TotalFindings(); got != 1 {
+			t.Errorf("findings = %d, want 1", got)
+		}
+	})
+
+	t.Run("step error", func(t *testing.T) {
+		t.Parallel()
+
+		p := New(WithContinueOnError(true))
+		p.AddStep(&mockStep{name: "failing", doFunc: func(_ context.Context, report *model.OnionScanReport) error {
+			addFinding(report)
+			return errors.New("step broke")
+		}})
+		report := model.NewOnionScanReport("test.onion")
+		if err := p.Execute(context.Background(), report); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got := report.SimpleReport.Error; got != "step broke" {
+			t.Errorf("summary error = %q, want %q", got, "step broke")
+		}
+	})
+
+	t.Run("cancellation", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		p := New()
+		p.AddSteps(
+			&mockStep{name: "first", doFunc: func(_ context.Context, report *model.OnionScanReport) error {
+				addFinding(report)
+				cancel()
+				return nil
+			}},
+			&mockStep{name: "second"},
+		)
+		report := model.NewOnionScanReport("test.onion")
+		if err := p.Execute(ctx, report); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context cancellation, got %v", err)
+		}
+		if !report.SimpleReport.TimedOut {
+			t.Error("expected the summary to be marked as timed out")
 		}
 	})
 }

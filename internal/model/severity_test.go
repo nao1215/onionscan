@@ -1,6 +1,9 @@
 package model
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestSeverityString tests the String method of Severity.
 func TestSeverityString(t *testing.T) {
@@ -189,7 +192,7 @@ func TestFindingInfoMappingCompleteness(t *testing.T) {
 		"google_analytics_ga4",
 		"email_address",
 		"exif_metadata",
-		"bitcoin_address_legacy",
+		"monero_address",
 	}
 
 	for _, findingType := range findingTypes {
@@ -208,5 +211,41 @@ func TestFindingInfoMappingCompleteness(t *testing.T) {
 				t.Errorf("finding type %q returned default Impact", findingType)
 			}
 		})
+	}
+}
+
+// TestRecommendationsDoNotPromoteMixers checks that the reports do not send
+// users to coin mixing services.
+func TestRecommendationsDoNotPromoteMixers(t *testing.T) {
+	t.Parallel()
+
+	for findingType, info := range findingInfoMapping {
+		text := strings.ToLower(info.Recommendation)
+		for _, word := range []string{"mixing", "mixer", "tornado"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s recommends a mixer: %q", findingType, info.Recommendation)
+			}
+		}
+	}
+}
+
+// TestFindingInfoAliases checks that a finding type leads to one entry only.
+func TestFindingInfoAliases(t *testing.T) {
+	t.Parallel()
+
+	owner := make(map[string]string)
+	for key, info := range findingInfoMapping {
+		for _, alias := range info.aliases {
+			if _, ok := findingInfoMapping[alias]; ok {
+				t.Errorf("alias %q of %q has an entry of its own", alias, key)
+			}
+			if other, ok := owner[alias]; ok {
+				t.Errorf("alias %q belongs to both %q and %q", alias, other, key)
+			}
+			owner[alias] = key
+		}
+	}
+	if len(owner) == 0 {
+		t.Error("no aliases found")
 	}
 }

@@ -653,7 +653,7 @@ func TestIntegrationCreatePipelineForTarget(t *testing.T) {
 func TestIntegrationCompareCommand(t *testing.T) {
 	// Note: We don't call skipIfShort or skipIfNoTor because this test
 	// doesn't require real Tor connectivity - it only tests database operations.
-	t.Parallel()
+	// Not using t.Parallel() because the subtests replace os.Stdout.
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

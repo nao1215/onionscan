@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nao1215/onionscan/internal/model"
@@ -132,6 +134,16 @@ func (s *HTTPScanner) Scan(ctx context.Context, target string) (*ScanResult, err
 		result.TLS = true
 	}
 
+	// Note whether the port accepted a connection. The client only reports that
+	// the request failed, which also happens after a connection was made, for
+	// example when the certificate is rejected. The hooks can still run in the
+	// background after the request returned, hence the atomic.
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		TLSHandshakeStart: func() { connected.Store(true) },
+		GotConn:           func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+
 	// Create request with context
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -146,6 +158,7 @@ func (s *HTTPScanner) Scan(ctx context.Context, target string) (*ScanResult, err
 
 	// Perform request
 	resp, err := s.client.Do(req)
+	result.Connected = err == nil || connected.Load()
 	if err != nil {
 		// Check if this is a timeout or connection refused
 		// These are expected for non-existent services
@@ -244,6 +257,7 @@ func (s *HTTPScanner) analyzeCertificate(result *ScanResult) {
 		// Skip .onion domains - those are expected
 		if !strings.HasSuffix(dns, ".onion") {
 			result.AddFinding(Finding{
+				Type:        "tls_certificate_domain",
 				Title:       "TLS Certificate Contains Clearnet Domain",
 				Description: "The TLS certificate contains a DNS name that is not an onion address. This could link this hidden service to a clearnet domain.",
 				Severity:    model.SeverityHigh,
@@ -257,6 +271,7 @@ func (s *HTTPScanner) analyzeCertificate(result *ScanResult) {
 	// Email addresses in certificates are major leaks
 	for _, email := range result.Certificate.EmailAddresses {
 		result.AddFinding(Finding{
+			Type:        "tls_certificate_email",
 			Title:       "TLS Certificate Contains Email Address",
 			Description: "The TLS certificate contains an email address. This is a significant deanonymization vector.",
 			Severity:    model.SeverityCritical,
@@ -278,6 +293,7 @@ func (s *HTTPScanner) analyzeHeaders(result *ScanResult) {
 	// Check for Apache mod_status
 	if s.checkModStatus(result) {
 		result.AddFinding(Finding{
+			Type:        "apache_mod_status",
 			Title:       "Apache mod_status Exposed",
 			Description: "Apache mod_status is accessible. This exposes server information including IP addresses, uptime, and current connections.",
 			Severity:    model.SeverityHigh,
@@ -291,6 +307,7 @@ func (s *HTTPScanner) analyzeHeaders(result *ScanResult) {
 		// Verbose server headers reveal software and version
 		if strings.Contains(server, "/") {
 			result.AddFinding(Finding{
+				Type:        "http_server_version",
 				Title:       "Server Version Disclosed",
 				Description: "The server header reveals software version information. This helps attackers identify vulnerabilities.",
 				Severity:    model.SeverityLow,
@@ -304,6 +321,7 @@ func (s *HTTPScanner) analyzeHeaders(result *ScanResult) {
 	// Check X-Powered-By header
 	if poweredBy := result.Headers.Get("X-Powered-By"); poweredBy != "" {
 		result.AddFinding(Finding{
+			Type:        "http_x_powered_by",
 			Title:       "X-Powered-By Header Present",
 			Description: "The X-Powered-By header reveals backend technology. This helps attackers fingerprint the application.",
 			Severity:    model.SeverityLow,
@@ -321,6 +339,7 @@ func (s *HTTPScanner) analyzeHeaders(result *ScanResult) {
 		// Apache can leak inode numbers in weak ETags
 		if strings.Contains(etag, "-") && !strings.HasPrefix(etag, "W/") {
 			result.AddFinding(Finding{
+				Type:        "http_etag_inode",
 				Title:       "ETag May Leak Inode Number",
 				Description: "The ETag header appears to contain Apache-style weak tags that may include inode numbers.",
 				Severity:    model.SeverityMedium,
@@ -426,6 +445,7 @@ func (s *HTTPScanner) checkSecurityHeaders(result *ScanResult) {
 	// Check Content-Security-Policy
 	if csp := result.Headers.Get("Content-Security-Policy"); csp == "" {
 		result.AddFinding(Finding{
+			Type:        "http_missing_csp",
 			Title:       "Missing Content-Security-Policy Header",
 			Description: "No Content-Security-Policy header is set. CSP helps prevent XSS and data injection attacks.",
 			Severity:    model.SeverityInfo,
@@ -437,6 +457,7 @@ func (s *HTTPScanner) checkSecurityHeaders(result *ScanResult) {
 	// Check X-Frame-Options
 	if xfo := result.Headers.Get("X-Frame-Options"); xfo == "" {
 		result.AddFinding(Finding{
+			Type:        "http_missing_x_frame_options",
 			Title:       "Missing X-Frame-Options Header",
 			Description: "No X-Frame-Options header is set. This may allow clickjacking attacks.",
 			Severity:    model.SeverityInfo,
@@ -448,6 +469,7 @@ func (s *HTTPScanner) checkSecurityHeaders(result *ScanResult) {
 	// Check X-Content-Type-Options
 	if xcto := result.Headers.Get("X-Content-Type-Options"); xcto == "" {
 		result.AddFinding(Finding{
+			Type:        "http_missing_x_content_type_options",
 			Title:       "Missing X-Content-Type-Options Header",
 			Description: "No X-Content-Type-Options header is set. This may allow MIME type sniffing.",
 			Severity:    model.SeverityInfo,

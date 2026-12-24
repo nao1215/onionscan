@@ -280,6 +280,8 @@ func setupLogger(verbose bool) *slog.Logger {
 }
 
 // runScan executes the scan.
+// Progress messages go to stderr, because stdout carries the report when no
+// output file is given and a JSON report must stay parseable there.
 func runScan(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	if len(cfg.Targets) == 0 {
 		return errors.New("no targets provided (specify one or more onion addresses as arguments)")
@@ -375,7 +377,7 @@ func runSequentialScan(ctx context.Context, cfg *config.Config, client *tor.Clie
 
 		scanReport := model.NewOnionScanReport(target)
 
-		fmt.Printf("Scanning %s...\n", target)
+		fmt.Fprintf(os.Stderr, "Scanning %s...\n", target)
 		startTime := time.Now()
 
 		// Execute the pipeline
@@ -386,7 +388,7 @@ func runSequentialScan(ctx context.Context, cfg *config.Config, client *tor.Clie
 		}
 
 		elapsed := time.Since(startTime)
-		fmt.Printf("Scan completed in %s\n\n", elapsed.Round(time.Millisecond))
+		fmt.Fprintf(os.Stderr, "Scan completed in %s\n\n", elapsed.Round(time.Millisecond))
 
 		// Generate and output report
 		if err := outputReport(cfg, scanReport); err != nil {
@@ -404,7 +406,7 @@ func runSequentialScan(ctx context.Context, cfg *config.Config, client *tor.Clie
 
 // runBatchScan scans multiple targets concurrently using BatchProcessor.
 func runBatchScan(ctx context.Context, cfg *config.Config, client *tor.Client, db *database.CrawlDB, logger *slog.Logger) error {
-	fmt.Printf("Starting batch scan of %d targets (concurrency: %d)...\n\n",
+	fmt.Fprintf(os.Stderr, "Starting batch scan of %d targets (concurrency: %d)...\n\n",
 		len(cfg.Targets), cfg.BatchSize)
 
 	startTime := time.Now()
@@ -437,7 +439,7 @@ func runBatchScan(ctx context.Context, cfg *config.Config, client *tor.Client, d
 		mu.Lock()
 		defer mu.Unlock()
 
-		fmt.Printf("[%d/%d] Scan completed: %s\n", index+1, len(cfg.Targets), report.HiddenService)
+		fmt.Fprintf(os.Stderr, "[%d/%d] Scan completed: %s\n", index+1, len(cfg.Targets), report.HiddenService)
 
 		// Generate and output report
 		if err := outputReport(cfg, report); err != nil {
@@ -451,7 +453,7 @@ func runBatchScan(ctx context.Context, cfg *config.Config, client *tor.Client, d
 	})
 
 	elapsed := time.Since(startTime)
-	fmt.Printf("\nBatch scan completed in %s\n", elapsed.Round(time.Millisecond))
+	fmt.Fprintf(os.Stderr, "\nBatch scan completed in %s\n", elapsed.Round(time.Millisecond))
 
 	return err
 }
@@ -607,8 +609,8 @@ func outputReport(cfg *config.Config, scanReport *model.OnionScanReport) error {
 // startEmbeddedTor starts an embedded Tor daemon using tornago.
 // Returns the Tor client and embedded Tor manager on success.
 func startEmbeddedTor(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*tor.Client, *tor.EmbeddedTor, error) {
-	fmt.Println("Starting embedded Tor daemon...")
-	fmt.Printf("This may take 1-3 minutes while Tor bootstraps and connects to the network.\n\n")
+	fmt.Fprintln(os.Stderr, "Starting embedded Tor daemon...")
+	fmt.Fprintf(os.Stderr, "This may take 1-3 minutes while Tor bootstraps and connects to the network.\n\n")
 
 	embeddedTor := tor.NewEmbeddedTor(
 		tor.WithStartupTimeout(cfg.TorStartupTimeout),
@@ -624,8 +626,8 @@ func startEmbeddedTor(ctx context.Context, cfg *config.Config, logger *slog.Logg
 		"controlAddr", embeddedTor.ControlAddr(),
 	)
 
-	fmt.Printf("Embedded Tor daemon started successfully!\n")
-	fmt.Printf("SOCKS proxy: %s\n\n", embeddedTor.SocksAddr())
+	fmt.Fprintf(os.Stderr, "Embedded Tor daemon started successfully!\n")
+	fmt.Fprintf(os.Stderr, "SOCKS proxy: %s\n\n", embeddedTor.SocksAddr())
 
 	// Create a client using the embedded Tor's SOCKS proxy
 	client, err := embeddedTor.NewClient(cfg.Timeout)

@@ -111,6 +111,8 @@ func (w *SimpleWriter) writeHeader(sb *strings.Builder, report *model.SimpleRepo
 		sb.WriteString("Status:         TIMED OUT (partial results)\n")
 	} else if report.Error != "" {
 		sb.WriteString(fmt.Sprintf("Status:         ERROR - %s\n", report.Error))
+	} else if report.Unreachable {
+		sb.WriteString("Status:         UNREACHABLE (no scanned port accepted a connection, nothing was checked)\n")
 	} else {
 		sb.WriteString("Status:         Complete\n")
 	}

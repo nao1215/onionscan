@@ -12,12 +12,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nao1215/onionscan/internal/model"
 	"github.com/nao1215/onionscan/internal/tor"
+	"golang.org/x/net/proxy"
 )
 
 type pipelineDialerFunc func(network, address string) (net.Conn, error)
@@ -747,6 +749,99 @@ func TestProtocolScanStepDo(t *testing.T) {
 	cancel()
 	if err := step.Do(canceled, model.NewOnionScanReport("test.onion")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context cancellation, got %v", err)
+	}
+}
+
+// TestProtocolFindingsAreKept checks that findings with the same value and
+// location all reach the report. They used to be dropped as duplicates.
+func TestProtocolFindingsAreKept(t *testing.T) {
+	t.Parallel()
+
+	client := &http.Client{Transport: pipelineRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Scheme == "https" {
+			return nil, errors.New("connection refused")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
+	})}
+	smtp := pipelineDialerFunc(func(_, _ string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			_, _ = io.WriteString(server, "220 mail.example.com ESMTP Postfix\r\n")
+		}()
+		return client, nil
+	})
+	p := New(WithLogger(slog.New(slog.DiscardHandler)))
+	p.AddSteps(
+		NewHTTPScanStep(client),
+		NewProtocolScanStep(nil, WithProtocolDialer(smtp), WithProtocols([]string{"smtp"})),
+	)
+	report := model.NewOnionScanReport("test.onion")
+	if err := p.Execute(context.Background(), report); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	got := make([]string, 0, len(report.SimpleReport.Findings))
+	for _, f := range report.SimpleReport.Findings {
+		got = append(got, f.Title)
+	}
+	want := []string{
+		"Missing Content-Security-Policy Header",
+		"Missing X-Frame-Options Header",
+		"Missing X-Content-Type-Options Header",
+		"SMTP Banner Reveals Hostname",
+		"SMTP Software Version Disclosed",
+		"SMTP Banner Disclosed",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("findings = %q, want %q", got, want)
+	}
+}
+
+// TestUnreachableService checks that a scan in which no port accepted a
+// connection does not look like a scan of a service without problems.
+func TestUnreachableService(t *testing.T) {
+	t.Parallel()
+
+	refused := errors.New("connection refused")
+	refuse := pipelineDialerFunc(func(_, _ string) (net.Conn, error) { return nil, refused })
+	acceptPort := func(port string) pipelineDialerFunc {
+		return func(_, address string) (net.Conn, error) {
+			if !strings.HasSuffix(address, ":"+port) {
+				return nil, refused
+			}
+			client, server := net.Pipe()
+			_ = server.Close()
+			return client, nil
+		}
+	}
+
+	tests := []struct {
+		name        string
+		httpDialer  pipelineDialerFunc
+		otherDialer proxy.ContextDialer
+		want        bool
+	}{
+		{name: "every port refuses", httpDialer: refuse, otherDialer: refuse, want: true},
+		{name: "only MongoDB answers", httpDialer: refuse, otherDialer: acceptPort("27017"), want: false},
+		{name: "port 443 accepts but sends no HTTP response", httpDialer: acceptPort("443"), otherDialer: refuse, want: false},
+		{name: "a failed step leaves it undecided", httpDialer: refuse, otherDialer: nil, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &http.Client{Transport: &http.Transport{DialContext: tt.httpDialer.DialContext}}
+			p := New(WithContinueOnError(true), WithLogger(slog.New(slog.DiscardHandler)))
+			p.AddSteps(NewHTTPScanStep(client), NewProtocolScanStep(nil, WithProtocolDialer(tt.otherDialer)))
+			report := model.NewOnionScanReport("test.onion")
+			if err := p.Execute(context.Background(), report); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if report.Unreachable != tt.want || report.SimpleReport.Unreachable != tt.want {
+				t.Errorf("unreachable = %v (summary %v), want %v", report.Unreachable, report.SimpleReport.Unreachable, tt.want)
+			}
+		})
 	}
 }
 

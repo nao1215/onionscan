@@ -52,6 +52,9 @@ type SimpleReport struct {
 	// TimedOut indicates if the scan was terminated due to timeout.
 	TimedOut bool `json:"timed_out"`
 
+	// Unreachable indicates that none of the probed ports accepted a connection.
+	Unreachable bool `json:"unreachable"`
+
 	// Error contains any error message if the scan failed.
 	Error string `json:"error,omitempty"`
 }
@@ -91,19 +94,8 @@ type Finding struct {
 // NewSimpleReport creates a new SimpleReport from an OnionScanReport.
 // This extracts and summarizes key findings.
 func NewSimpleReport(report *OnionScanReport) *SimpleReport {
-	simple := &SimpleReport{
-		HiddenService: report.HiddenService,
-		DateScanned:   report.DateScanned,
-		PagesCrawled:  len(report.CrawledPages),
-		TimedOut:      report.TimedOut,
-	}
-
-	if report.Error != nil {
-		simple.Error = report.Error.Error()
-	}
-
-	// Collect detected services
-	simple.collectDetectedServices(report)
+	simple := &SimpleReport{}
+	simple.copyScanState(report)
 
 	// Collect findings from anonymity report
 	if report.AnonymityReport != nil {
@@ -116,8 +108,37 @@ func NewSimpleReport(report *OnionScanReport) *SimpleReport {
 	return simple
 }
 
+// CompleteSummary brings the simple report up to date with the finished scan.
+// AddFinding creates the simple report as soon as the first finding is known,
+// which is before the remaining services are probed and the pages are crawled.
+//
+// It also decides whether the service was unreachable. A scan that was cut short
+// or had an error leaves that open, because some ports may not have been tried.
+func (r *OnionScanReport) CompleteSummary() {
+	r.Unreachable = r.portProbed && !r.portConnected && !r.TimedOut && r.Error == nil
+	if r.SimpleReport == nil {
+		r.SimpleReport = NewSimpleReport(r)
+		return
+	}
+	r.SimpleReport.copyScanState(r)
+}
+
+// copyScanState copies everything except the findings from the full report.
+func (s *SimpleReport) copyScanState(report *OnionScanReport) {
+	s.HiddenService = report.HiddenService
+	s.DateScanned = report.DateScanned
+	s.PagesCrawled = len(report.CrawledPages)
+	s.TimedOut = report.TimedOut
+	s.Unreachable = report.Unreachable
+	if report.Error != nil {
+		s.Error = report.Error.Error()
+	}
+	s.collectDetectedServices(report)
+}
+
 // collectDetectedServices extracts the list of detected services.
 func (s *SimpleReport) collectDetectedServices(report *OnionScanReport) {
+	s.DetectedServices = nil
 	if report.WebDetected {
 		s.DetectedServices = append(s.DetectedServices, "HTTP (80)")
 	}

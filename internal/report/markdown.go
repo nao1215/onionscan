@@ -86,6 +86,9 @@ func (w *MarkdownWriter) getStatusText(report *model.SimpleReport) string {
 	if report.Error != "" {
 		return "❌ Error - " + report.Error
 	}
+	if report.Unreachable {
+		return "⚠️ Unreachable (no scanned port accepted a connection)"
+	}
 	return "✅ Complete"
 }
 
@@ -166,6 +169,8 @@ func (w *MarkdownWriter) writeAlert(md *markdown.Markdown, report *model.SimpleR
 		)
 	case report.TotalFindings() > 0:
 		md.Note("Only low severity and informational findings detected.")
+	case report.Unreachable:
+		md.Warning("The service could not be reached, so nothing was checked.")
 	default:
 		md.Tip("No significant security issues detected.")
 	}
@@ -246,7 +251,7 @@ func (w *MarkdownWriter) writeFindingsTable(md *markdown.Markdown, findings []mo
 			f.Title,
 			truncateString(value, 50),
 			truncateString(location, 40),
-			truncateString(rec, 60),
+			rec,
 		}
 	}
 

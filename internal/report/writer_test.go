@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -929,6 +930,89 @@ func TestMarkdownWriterWithError(t *testing.T) {
 		}
 		if !strings.Contains(output, "connection failed") {
 			t.Error("expected error message in output")
+		}
+	})
+}
+
+// TestMarkdownWriterRecommendation checks that the advice is printed in full.
+func TestMarkdownWriterRecommendation(t *testing.T) {
+	t.Parallel()
+
+	report := model.NewOnionScanReport("test.onion")
+	report.AddFinding(model.Finding{Type: "email", Title: "Email Address Found", Severity: model.SeverityHigh})
+	want := model.GetFindingInfo("email_address").Recommendation
+
+	var buf bytes.Buffer
+	if _, err := NewMarkdownWriter(&buf).Write(report); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(buf.String(), want) {
+		t.Errorf("report does not contain %q:\n%s", want, buf.String())
+	}
+}
+
+// TestUnreachableServiceStatus checks that every format says when no port
+// accepted a connection, and that a normal scan keeps its status.
+func TestUnreachableServiceStatus(t *testing.T) {
+	t.Parallel()
+
+	render := func(t *testing.T, unreachable bool, newWriter func(io.Writer) Writer) string {
+		t.Helper()
+
+		report := model.NewOnionScanReport("down.onion")
+		report.Unreachable = unreachable
+		var buf bytes.Buffer
+		if _, err := newWriter(&buf).Write(report); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		return buf.String()
+	}
+
+	t.Run("text", func(t *testing.T) {
+		t.Parallel()
+
+		text := func(w io.Writer) Writer { return NewSimpleWriter(w) }
+		got := render(t, true, text)
+		if !strings.Contains(got, "Status:         UNREACHABLE") || strings.Contains(got, "Complete") {
+			t.Errorf("status does not say that the service is unreachable:\n%s", got)
+		}
+		if got := render(t, false, text); !strings.Contains(got, "Status:         Complete") {
+			t.Errorf("status of a reachable service changed:\n%s", got)
+		}
+	})
+
+	t.Run("markdown", func(t *testing.T) {
+		t.Parallel()
+
+		md := func(w io.Writer) Writer { return NewMarkdownWriter(w) }
+		got := render(t, true, md)
+		if !strings.Contains(got, "Unreachable") || !strings.Contains(got, "[!WARNING]") {
+			t.Errorf("report does not say that the service is unreachable:\n%s", got)
+		}
+		if strings.Contains(got, "Complete") || strings.Contains(got, "No significant security issues detected") {
+			t.Errorf("unreachable service is reported as fine:\n%s", got)
+		}
+		if got := render(t, false, md); !strings.Contains(got, "✅ Complete") {
+			t.Errorf("status of a reachable service changed:\n%s", got)
+		}
+	})
+
+	t.Run("json", func(t *testing.T) {
+		t.Parallel()
+
+		for _, want := range []bool{true, false} {
+			out := render(t, want, func(w io.Writer) Writer { return NewJSONWriter(w) })
+			var got map[string]any
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			summary, ok := got["simple_report"].(map[string]any)
+			if !ok {
+				t.Fatalf("no simple_report in %s", out)
+			}
+			if got["unreachable"] != want || summary["unreachable"] != want {
+				t.Errorf("unreachable = %v (summary %v), want %v", got["unreachable"], summary["unreachable"], want)
+			}
 		}
 	})
 }

@@ -165,6 +165,7 @@ func (s *SMTPScanner) analyzeBanner(result *ScanResult) {
 
 	// Banner disclosure
 	result.AddFinding(Finding{
+		Type:        "smtp_banner",
 		Title:       "SMTP Banner Disclosed",
 		Description: "The SMTP server discloses information in its greeting.",
 		Severity:    model.SeverityInfo,
@@ -201,6 +202,7 @@ func (s *SMTPScanner) extractHostname(result *ScanResult) {
 			result.SetMetadata("smtp_hostname", hostname)
 
 			result.AddFinding(Finding{
+				Type:        "smtp_hostname",
 				Title:       "SMTP Banner Reveals Hostname",
 				Description: "The SMTP banner reveals a hostname that is not an onion address. This is a significant deanonymization vector as it likely reveals the clearnet identity of the server.",
 				Severity:    model.SeverityCritical,
@@ -228,6 +230,7 @@ func (s *SMTPScanner) checkBannerLeaks(result *ScanResult) {
 		// Version numbers typically have digits and dots
 		// This is a heuristic - version numbers like "3.4.14" indicate disclosure
 		result.AddFinding(Finding{
+			Type:        "smtp_version",
 			Title:       "SMTP Software Version Disclosed",
 			Description: "The SMTP banner appears to contain software version information.",
 			Severity:    model.SeverityLow,

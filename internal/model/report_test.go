@@ -321,6 +321,47 @@ func TestOnionScanReportAddFinding(t *testing.T) {
 	})
 }
 
+// TestAddFindingFillsImpactAndRecommendation checks that findings carry the
+// impact and recommendation written for their type.
+func TestAddFindingFillsImpactAndRecommendation(t *testing.T) {
+	t.Parallel()
+
+	add := func(f Finding) Finding {
+		report := NewOnionScanReport("example.onion")
+		report.AddFinding(f)
+		return report.SimpleReport.Findings[0]
+	}
+
+	for findingType, tableKey := range map[string]string{
+		"x_powered_by":                 "x_powered_by",
+		"email":                        "email_address",
+		"http_missing_x_frame_options": "x_frame_options",
+		"exif_gps":                     "exif_metadata",
+	} {
+		want := findingInfoMapping[tableKey]
+		// The severity differs from the table on purpose: the check decides it.
+		got := add(Finding{Type: findingType, Severity: SeverityCritical})
+		if got.Impact == "" || got.Impact != want.Impact {
+			t.Errorf("%s: impact = %q, want %q", findingType, got.Impact, want.Impact)
+		}
+		if got.Recommendation == "" || got.Recommendation != want.Recommendation {
+			t.Errorf("%s: recommendation = %q, want %q", findingType, got.Recommendation, want.Recommendation)
+		}
+		if got.Severity != SeverityCritical {
+			t.Errorf("%s: severity changed to %v", findingType, got.Severity)
+		}
+	}
+
+	if got := add(Finding{Type: "no_such_type"}); got.Impact != "" || got.Recommendation != "" {
+		t.Errorf("unknown type got impact %q and recommendation %q, want both empty", got.Impact, got.Recommendation)
+	}
+
+	own := add(Finding{Type: "x_powered_by", Impact: "own impact", Recommendation: "own advice"})
+	if own.Impact != "own impact" || own.Recommendation != "own advice" {
+		t.Errorf("texts set by the check were replaced: %+v", own)
+	}
+}
+
 // TestCertificateInfo tests the CertificateInfo struct.
 func TestCertificateInfo(t *testing.T) {
 	t.Parallel()
