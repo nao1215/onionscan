@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -2127,4 +2128,111 @@ Total accesses: 12345
 			}
 		}
 	})
+}
+
+// findingTypes is the type of every finding the protocol scanners report, by
+// title. Scan history is compared by type, so a type must not change once it
+// has been released.
+var findingTypes = map[string]string{
+	"TLS Certificate Contains Clearnet Domain":        "tls_certificate_domain",
+	"TLS Certificate Contains Email Address":          "tls_certificate_email",
+	"Apache mod_status Exposed":                       "apache_mod_status",
+	"Server Version Disclosed":                        "http_server_version",
+	"X-Powered-By Header Present":                     "http_x_powered_by",
+	"ETag May Leak Inode Number":                      "http_etag_inode",
+	"Missing Content-Security-Policy Header":          "http_missing_csp",
+	"Missing X-Frame-Options Header":                  "http_missing_x_frame_options",
+	"Missing X-Content-Type-Options Header":           "http_missing_x_content_type_options",
+	"SSH Protocol Version 1 Detected":                 "ssh_protocol_v1",
+	"SSH Version Banner Disclosed":                    "ssh_version_banner",
+	"Operating System Detected from SSH Banner":       "ssh_os",
+	"Outdated OpenSSH Version":                        "ssh_outdated_openssh",
+	"Dropbear SSH Server Detected":                    "ssh_dropbear",
+	"SMTP Banner Disclosed":                           "smtp_banner",
+	"SMTP Banner Reveals Hostname":                    "smtp_hostname",
+	"SMTP Software Version Disclosed":                 "smtp_version",
+	"FTP Banner Disclosed":                            "ftp_banner",
+	"FTP Banner May Contain Hostname":                 "ftp_hostname",
+	"FTP Banner Contains File Path":                   "ftp_file_path",
+	"MongoDB Server Detected":                         "mongodb_detected",
+	"Redis Server Allows Unauthenticated Access":      "redis_unauthenticated",
+	"Redis Server Detected (Authentication Required)": "redis_detected",
+	"PostgreSQL Server Detected":                      "postgresql_detected",
+	"MySQL/MariaDB Server Detected":                   "mysql_detected",
+	"MySQL/MariaDB Version Disclosed":                 "mysql_version",
+}
+
+// TestFindingTypes makes the scanners report every finding they know and checks
+// its type. Findings without a type were dropped as duplicates of each other.
+func TestFindingTypes(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "Apache/2.4.41")
+		w.Header().Set("X-Powered-By", "PHP/7.4.3")
+		w.Header().Set("ETag", `"66f1-1a2b"`)
+		if r.URL.Path == "/server-status" {
+			_, _ = io.WriteString(w, "<title>Apache Status</title>")
+		}
+	}))
+	defer server.Close()
+
+	reply := func(text string) contextDialerFunc {
+		return pipeDialer(func(conn net.Conn) { _, _ = io.WriteString(conn, text) })
+	}
+	redis := func(text string) contextDialerFunc {
+		return pipeDialer(func(conn net.Conn) {
+			_, _ = io.ReadFull(conn, make([]byte, len("PING\r\n")))
+			_, _ = io.WriteString(conn, text)
+		})
+	}
+
+	var findings []Finding
+	for _, scan := range []struct {
+		scanner Scanner
+		target  string
+	}{
+		{NewHTTPScanner(server.Client()), server.URL},
+		{NewSSHScanner(reply("SSH-1.99-OpenSSH_6.6 Ubuntu\r\n")), "test.onion"},
+		{NewSSHScanner(reply("SSH-2.0-dropbear_2022.83\r\n")), "test.onion"},
+		{NewSMTPScanner(reply("220 mail.example.com ESMTP Postfix\r\n")), "test.onion"},
+		{NewFTPScanner(reply("220 Welcome to ftp.example.com /srv/ftp\r\n")), "test.onion"},
+		{NewMongoDBScanner(pipeDialer(func(net.Conn) {})), "test.onion"},
+		{NewRedisScanner(redis("+PONG\r\n")), "test.onion"},
+		{NewRedisScanner(redis("-NOAUTH Authentication required\r\n")), "test.onion"},
+		{NewPostgreSQLScanner(pipeDialer(func(net.Conn) {})), "test.onion"},
+		{NewMySQLScanner(pipeDialer(func(net.Conn) {})), "test.onion"},
+		{NewMySQLScanner(reply("\x10\x00\x00\x00\x0a8.4.0\x00")), "test.onion"},
+	} {
+		result, err := scan.scanner.Scan(context.Background(), scan.target)
+		if err != nil {
+			t.Fatalf("%s scan failed: %v", scan.scanner.Protocol(), err)
+		}
+		findings = append(findings, result.Findings...)
+	}
+	certificate := NewScanResult("https", 443)
+	certificate.Certificate = &CertificateInfo{
+		DNSNames:       []string{"example.com"},
+		EmailAddresses: []string{"admin@example.com"},
+	}
+	NewHTTPScanner(nil).analyzeCertificate(certificate)
+	findings = append(findings, certificate.Findings...)
+
+	seen := make(map[string]bool)
+	for _, f := range findings {
+		seen[f.Title] = true
+		want, ok := findingTypes[f.Title]
+		if !ok {
+			t.Errorf("finding %q (type %q) is not listed in findingTypes", f.Title, f.Type)
+			continue
+		}
+		if f.Type != want {
+			t.Errorf("type of %q = %q, want %q", f.Title, f.Type, want)
+		}
+	}
+	for title := range findingTypes {
+		if !seen[title] {
+			t.Errorf("finding %q was not reported", title)
+		}
+	}
 }

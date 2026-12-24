@@ -134,6 +134,7 @@ func (s *SSHScanner) analyzeBanner(result *ScanResult) {
 	// Check SSH protocol version
 	if strings.HasPrefix(banner, "SSH-1") {
 		result.AddFinding(Finding{
+			Type:        "ssh_protocol_v1",
 			Title:       "SSH Protocol Version 1 Detected",
 			Description: "SSH protocol version 1 is deprecated and has known vulnerabilities. Only SSH-2 should be used.",
 			Severity:    model.SeverityHigh,
@@ -158,6 +159,7 @@ func (s *SSHScanner) analyzeBanner(result *ScanResult) {
 
 	// Version disclosure is informational
 	result.AddFinding(Finding{
+		Type:        "ssh_version_banner",
 		Title:       "SSH Version Banner Disclosed",
 		Description: "The SSH server discloses its version information. This helps attackers identify potential vulnerabilities.",
 		Severity:    model.SeverityInfo,
@@ -197,6 +199,7 @@ func (s *SSHScanner) detectOSFromBanner(result *ScanResult, versionInfo string) 
 	if os != "" {
 		result.SetMetadata("detected_os", os)
 		result.AddFinding(Finding{
+			Type:        "ssh_os",
 			Title:       "Operating System Detected from SSH Banner",
 			Description: fmt.Sprintf("The SSH banner reveals the operating system: %s. This helps narrow down attack vectors.", os),
 			Severity:    model.SeverityLow,
@@ -228,6 +231,7 @@ func (s *SSHScanner) checkVulnerableVersions(result *ScanResult, versionInfo str
 			// Check if major version is less than 7
 			if len(versionPart) > 0 && versionPart[0] >= '1' && versionPart[0] <= '6' {
 				result.AddFinding(Finding{
+					Type:        "ssh_outdated_openssh",
 					Title:       "Outdated OpenSSH Version",
 					Description: "This OpenSSH version is quite old and may have known vulnerabilities. Consider updating.",
 					Severity:    model.SeverityMedium,
@@ -243,6 +247,7 @@ func (s *SSHScanner) checkVulnerableVersions(result *ScanResult, versionInfo str
 	if strings.Contains(lower, "dropbear") {
 		result.SetMetadata("ssh_server", "Dropbear")
 		result.AddFinding(Finding{
+			Type:        "ssh_dropbear",
 			Title:       "Dropbear SSH Server Detected",
 			Description: "Dropbear is commonly used on embedded devices and routers. This may indicate a resource-constrained environment.",
 			Severity:    model.SeverityInfo,

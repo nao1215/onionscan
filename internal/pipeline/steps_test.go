@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -748,6 +749,52 @@ func TestProtocolScanStepDo(t *testing.T) {
 	cancel()
 	if err := step.Do(canceled, model.NewOnionScanReport("test.onion")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context cancellation, got %v", err)
+	}
+}
+
+// TestProtocolFindingsAreKept checks that findings with the same value and
+// location all reach the report. They used to be dropped as duplicates.
+func TestProtocolFindingsAreKept(t *testing.T) {
+	t.Parallel()
+
+	client := &http.Client{Transport: pipelineRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Scheme == "https" {
+			return nil, errors.New("connection refused")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
+	})}
+	smtp := pipelineDialerFunc(func(_, _ string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			_, _ = io.WriteString(server, "220 mail.example.com ESMTP Postfix\r\n")
+		}()
+		return client, nil
+	})
+	p := New(WithLogger(slog.New(slog.DiscardHandler)))
+	p.AddSteps(
+		NewHTTPScanStep(client),
+		NewProtocolScanStep(nil, WithProtocolDialer(smtp), WithProtocols([]string{"smtp"})),
+	)
+	report := model.NewOnionScanReport("test.onion")
+	if err := p.Execute(context.Background(), report); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var got []string
+	for _, f := range report.SimpleReport.Findings {
+		got = append(got, f.Title)
+	}
+	want := []string{
+		"Missing Content-Security-Policy Header",
+		"Missing X-Frame-Options Header",
+		"Missing X-Content-Type-Options Header",
+		"SMTP Banner Reveals Hostname",
+		"SMTP Software Version Disclosed",
+		"SMTP Banner Disclosed",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("findings = %q, want %q", got, want)
 	}
 }
 

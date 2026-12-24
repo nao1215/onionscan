@@ -160,6 +160,7 @@ func (s *FTPScanner) analyzeBanner(result *ScanResult) {
 
 	// Version disclosure
 	result.AddFinding(Finding{
+		Type:        "ftp_banner",
 		Title:       "FTP Banner Disclosed",
 		Description: "The FTP server discloses information in its welcome banner.",
 		Severity:    model.SeverityInfo,
@@ -185,6 +186,7 @@ func (s *FTPScanner) checkBannerLeaks(result *ScanResult) {
 		if strings.Contains(banner, ".") {
 			// Could be a domain name
 			result.AddFinding(Finding{
+				Type:        "ftp_hostname",
 				Title:       "FTP Banner May Contain Hostname",
 				Description: "The FTP welcome banner appears to contain a hostname or domain name which could identify the operator.",
 				Severity:    model.SeverityMedium,
@@ -198,6 +200,7 @@ func (s *FTPScanner) checkBannerLeaks(result *ScanResult) {
 	// Check for server paths that might be revealing
 	if strings.Contains(banner, "/") || strings.Contains(banner, "\\") {
 		result.AddFinding(Finding{
+			Type:        "ftp_file_path",
 			Title:       "FTP Banner Contains File Path",
 			Description: "The FTP banner contains what appears to be a file system path, which may reveal server configuration.",
 			Severity:    model.SeverityLow,
