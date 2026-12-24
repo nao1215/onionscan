@@ -10,32 +10,7 @@ Thank you for considering contributing to OnionScan! This document explains how 
 
 #### Installing Go
 
-OnionScan development requires Go 1.24 or later.
-
-**macOS (using Homebrew)**
-```bash
-brew install go
-```
-
-**Linux (for Ubuntu)**
-```bash
-# Using snap
-sudo snap install go --classic
-
-# Or download from official site
-wget https://go.dev/dl/go1.24.0.linux-amd64.tar.gz
-sudo tar -C /usr/local -xzf go1.24.0.linux-amd64.tar.gz
-echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.profile
-source ~/.profile
-```
-
-**Windows**
-Download and run the installer from the [official Go website](https://go.dev/dl/).
-
-Verify installation:
-```bash
-go version
-```
+OnionScan needs Go 1.26.12 or later, the version in `go.mod`. Install it from the [official Go website](https://go.dev/dl/) and check it with `go version`.
 
 #### Installing Tor
 
@@ -139,22 +114,9 @@ func TestAnalyzer_Analyze(t *testing.T) {
 }
 ```
 
-## Using AI Assistants (LLMs)
+## AI assistants
 
-We actively encourage the use of AI coding assistants to improve productivity and code quality. Tools like Claude Code, GitHub Copilot, and Cursor are welcome for:
-
-- Writing boilerplate code
-- Generating comprehensive test cases
-- Improving documentation
-- Refactoring existing code
-- Finding potential bugs
-- Suggesting performance optimizations
-
-### Guidelines for AI-Assisted Development
-
-1. **Review all generated code**: Always review and understand AI-generated code before committing
-2. **Maintain consistency**: Ensure AI-generated code follows our coding standards
-3. **Test thoroughly**: AI-generated code must pass all tests and linting (`make test` and `make lint`)
+You may use an LLM to write a contribution. Do not add a `Co-authored-by:` trailer or a "Generated with" line for an AI tool. A pull request that has one is closed, because it shows this file was not read.
 
 ## Creating Pull Requests
 
