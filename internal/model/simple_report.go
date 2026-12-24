@@ -52,6 +52,9 @@ type SimpleReport struct {
 	// TimedOut indicates if the scan was terminated due to timeout.
 	TimedOut bool `json:"timed_out"`
 
+	// Unreachable indicates that none of the probed ports accepted a connection.
+	Unreachable bool `json:"unreachable"`
+
 	// Error contains any error message if the scan failed.
 	Error string `json:"error,omitempty"`
 }
@@ -108,7 +111,11 @@ func NewSimpleReport(report *OnionScanReport) *SimpleReport {
 // CompleteSummary brings the simple report up to date with the finished scan.
 // AddFinding creates the simple report as soon as the first finding is known,
 // which is before the remaining services are probed and the pages are crawled.
+//
+// It also decides whether the service was unreachable. A scan that was cut short
+// or had an error leaves that open, because some ports may not have been tried.
 func (r *OnionScanReport) CompleteSummary() {
+	r.Unreachable = r.portProbed && !r.portConnected && !r.TimedOut && r.Error == nil
 	if r.SimpleReport == nil {
 		r.SimpleReport = NewSimpleReport(r)
 		return
@@ -122,6 +129,7 @@ func (s *SimpleReport) copyScanState(report *OnionScanReport) {
 	s.DateScanned = report.DateScanned
 	s.PagesCrawled = len(report.CrawledPages)
 	s.TimedOut = report.TimedOut
+	s.Unreachable = report.Unreachable
 	if report.Error != nil {
 		s.Error = report.Error.Error()
 	}

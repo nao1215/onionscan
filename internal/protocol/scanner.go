@@ -62,6 +62,11 @@ type ScanResult struct {
 	// Detected indicates whether the service was detected.
 	Detected bool
 
+	// Connected indicates whether the port accepted a connection. It can be
+	// true without Detected, for example when the TLS handshake fails. Only the
+	// HTTP scanner sets it. For the others, a connection means Detected.
+	Connected bool
+
 	// Banner contains any banner or version information returned.
 	// For HTTP, this might be the Server header.
 	// For SSH, this is the version string.

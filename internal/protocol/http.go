@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nao1215/onionscan/internal/model"
@@ -132,6 +134,16 @@ func (s *HTTPScanner) Scan(ctx context.Context, target string) (*ScanResult, err
 		result.TLS = true
 	}
 
+	// Note whether the port accepted a connection. The client only reports that
+	// the request failed, which also happens after a connection was made, for
+	// example when the certificate is rejected. The hooks can still run in the
+	// background after the request returned, hence the atomic.
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		TLSHandshakeStart: func() { connected.Store(true) },
+		GotConn:           func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+
 	// Create request with context
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -146,6 +158,7 @@ func (s *HTTPScanner) Scan(ctx context.Context, target string) (*ScanResult, err
 
 	// Perform request
 	resp, err := s.client.Do(req)
+	result.Connected = err == nil || connected.Load()
 	if err != nil {
 		// Check if this is a timeout or connection refused
 		// These are expected for non-existent services

@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"io"
+	"log"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -199,6 +201,62 @@ func TestHTTPScanner(t *testing.T) {
 		}
 		if size > 100 {
 			t.Errorf("expected body size <= 100, got %d", size)
+		}
+	})
+}
+
+// TestHTTPScannerConnected checks that a port which accepts the connection is
+// told apart from one that does not, even when no HTTP response follows.
+func TestHTTPScannerConnected(t *testing.T) {
+	t.Parallel()
+
+	t.Run("response received", func(t *testing.T) {
+		t.Parallel()
+
+		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		defer server.Close()
+
+		result, err := NewHTTPScanner(server.Client()).Scan(context.Background(), server.URL)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !result.Detected || !result.Connected {
+			t.Errorf("detected = %v, connected = %v, want both true", result.Detected, result.Connected)
+		}
+	})
+
+	t.Run("certificate rejected", func(t *testing.T) {
+		t.Parallel()
+
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.StartTLS()
+		defer server.Close()
+
+		// This client does not trust the certificate of the test server.
+		client := &http.Client{Transport: &http.Transport{}}
+		result, err := NewHTTPScanner(client).Scan(context.Background(), server.URL)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result.Detected || !result.Connected {
+			t.Errorf("detected = %v, connected = %v, want false and true", result.Detected, result.Connected)
+		}
+	})
+
+	t.Run("connection refused", func(t *testing.T) {
+		t.Parallel()
+
+		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		url := server.URL
+		server.Close()
+
+		result, err := NewHTTPScanner(&http.Client{Transport: &http.Transport{}}).Scan(context.Background(), url)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result.Detected || result.Connected {
+			t.Errorf("detected = %v, connected = %v, want both false", result.Detected, result.Connected)
 		}
 	})
 }

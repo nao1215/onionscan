@@ -18,6 +18,7 @@ import (
 
 	"github.com/nao1215/onionscan/internal/model"
 	"github.com/nao1215/onionscan/internal/tor"
+	"golang.org/x/net/proxy"
 )
 
 type pipelineDialerFunc func(network, address string) (net.Conn, error)
@@ -747,6 +748,53 @@ func TestProtocolScanStepDo(t *testing.T) {
 	cancel()
 	if err := step.Do(canceled, model.NewOnionScanReport("test.onion")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context cancellation, got %v", err)
+	}
+}
+
+// TestUnreachableService checks that a scan in which no port accepted a
+// connection does not look like a scan of a service without problems.
+func TestUnreachableService(t *testing.T) {
+	t.Parallel()
+
+	refused := errors.New("connection refused")
+	refuse := pipelineDialerFunc(func(_, _ string) (net.Conn, error) { return nil, refused })
+	acceptPort := func(port string) pipelineDialerFunc {
+		return func(_, address string) (net.Conn, error) {
+			if !strings.HasSuffix(address, ":"+port) {
+				return nil, refused
+			}
+			client, server := net.Pipe()
+			_ = server.Close()
+			return client, nil
+		}
+	}
+
+	tests := []struct {
+		name        string
+		httpDialer  pipelineDialerFunc
+		otherDialer proxy.ContextDialer
+		want        bool
+	}{
+		{name: "every port refuses", httpDialer: refuse, otherDialer: refuse, want: true},
+		{name: "only MongoDB answers", httpDialer: refuse, otherDialer: acceptPort("27017"), want: false},
+		{name: "port 443 accepts but sends no HTTP response", httpDialer: acceptPort("443"), otherDialer: refuse, want: false},
+		{name: "a failed step leaves it undecided", httpDialer: refuse, otherDialer: nil, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &http.Client{Transport: &http.Transport{DialContext: tt.httpDialer.DialContext}}
+			p := New(WithContinueOnError(true), WithLogger(slog.New(slog.DiscardHandler)))
+			p.AddSteps(NewHTTPScanStep(client), NewProtocolScanStep(nil, WithProtocolDialer(tt.otherDialer)))
+			report := model.NewOnionScanReport("test.onion")
+			if err := p.Execute(context.Background(), report); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if report.Unreachable != tt.want || report.SimpleReport.Unreachable != tt.want {
+				t.Errorf("unreachable = %v (summary %v), want %v", report.Unreachable, report.SimpleReport.Unreachable, tt.want)
+			}
+		})
 	}
 }
 

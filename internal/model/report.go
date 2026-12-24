@@ -143,6 +143,10 @@ type OnionScanReport struct {
 	// TimedOut is true if the scan was terminated due to timeout.
 	TimedOut bool `json:"timed_out"`
 
+	// Unreachable is true if every probed port was tried and none of them
+	// accepted a connection, so there was nothing to analyze.
+	Unreachable bool `json:"unreachable"`
+
 	// PerformedScans lists the scan types that were actually performed.
 	PerformedScans []string `json:"performed_scans,omitempty"`
 
@@ -152,6 +156,10 @@ type OnionScanReport struct {
 
 	// ErrorMessage is the string representation of Error for serialization.
 	ErrorMessage string `json:"error,omitempty"` //nolint:tagliatelle // error is conventional
+
+	// portProbed and portConnected record the port probes for Unreachable.
+	portProbed    bool
+	portConnected bool
 }
 
 // CertificateInfo contains serializable TLS certificate information.
@@ -245,6 +253,13 @@ func NewOnionScanReport(hiddenService string) *OnionScanReport {
 func (r *OnionScanReport) AddPage(url string, page *Page) {
 	r.Crawls[url] = page.StatusCode
 	r.PageCache[url] = page
+}
+
+// RecordPortProbe records that a port was probed and whether it accepted a
+// connection.
+func (r *OnionScanReport) RecordPortProbe(connected bool) {
+	r.portProbed = true
+	r.portConnected = r.portConnected || connected
 }
 
 // GetPage retrieves a cached page by URL.

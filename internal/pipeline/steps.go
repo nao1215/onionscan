@@ -86,7 +86,10 @@ func (s *HTTPScanStep) Do(ctx context.Context, report *model.OnionScanReport) er
 	result, err := scanner.Scan(ctx, httpURL)
 	if err != nil {
 		s.logger.Debug("HTTP scan failed", "url", httpURL, "error", err)
-	} else if result.Detected {
+	} else {
+		report.RecordPortProbe(result.Connected)
+	}
+	if err == nil && result.Detected {
 		report.WebDetected = true
 		report.ServerVersion = result.Banner
 		if result.Headers != nil {
@@ -113,7 +116,10 @@ func (s *HTTPScanStep) Do(ctx context.Context, report *model.OnionScanReport) er
 	httpsResult, err := scanner.Scan(ctx, httpsURL)
 	if err != nil {
 		s.logger.Debug("HTTPS scan failed", "url", httpsURL, "error", err)
-	} else if httpsResult.Detected {
+	} else {
+		report.RecordPortProbe(httpsResult.Connected)
+	}
+	if err == nil && httpsResult.Detected {
 		report.WebDetected = true
 		report.TLSDetected = true
 
@@ -538,6 +544,7 @@ func (s *ProtocolScanStep) Do(ctx context.Context, report *model.OnionScanReport
 			)
 			continue
 		}
+		report.RecordPortProbe(result.Detected)
 
 		if result.Detected {
 			s.logger.Info("service detected",
