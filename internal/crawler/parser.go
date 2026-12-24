@@ -272,10 +272,12 @@ func (p *Parser) resolveURL(href string) string {
 
 	// Handle special cases
 	href = strings.TrimSpace(href)
-	if strings.HasPrefix(href, "javascript:") ||
-		strings.HasPrefix(href, "mailto:") ||
-		strings.HasPrefix(href, "tel:") ||
-		strings.HasPrefix(href, "data:") ||
+	lower := strings.ToLower(href) // a scheme is case-insensitive
+	if strings.HasPrefix(lower, "javascript:") ||
+		strings.HasPrefix(lower, "vbscript:") ||
+		strings.HasPrefix(lower, "mailto:") ||
+		strings.HasPrefix(lower, "tel:") ||
+		strings.HasPrefix(lower, "data:") ||
 		href == "#" {
 		return ""
 	}
