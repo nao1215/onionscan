@@ -95,7 +95,7 @@ func NewAPILeakAnalyzer() *APILeakAnalyzer {
 				name:        "postman_collection",
 				description: "Postman collection reference found. May contain API credentials or internal endpoints.",
 				severity:    model.SeverityMedium,
-				pattern:     regexp.MustCompile(`(?i)postman\.com/collections|\.postman_collection\.json`),
+				pattern:     regexp.MustCompile(`(?i)(?:^|[^a-z0-9-])postman\.com/collections|\.postman_collection\.json`),
 				category:    apiLeakCategoryDocumentation,
 			},
 

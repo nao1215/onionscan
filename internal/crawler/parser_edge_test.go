@@ -48,3 +48,27 @@ func TestParserEdgePaths(t *testing.T) {
 		t.Fatalf("relative link was not classified as internal: %+v", classified)
 	}
 }
+
+// A scheme is case-insensitive, and a link that runs a script or opens another
+// program is not a page to visit however it is written.
+func TestResolveURLSkipsLinksThatAreNotPages(t *testing.T) {
+	t.Parallel()
+
+	parser, err := NewParser("http://test.onion/base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, href := range []string{
+		"javascript:void(0)", "JavaScript:alert(1)", " JAVASCRIPT:void(0)", "vbscript:msgbox(1)", "VBScript:msgbox(1)",
+		"MailTo:a@example.com", "TEL:123", "Data:text/html,x", "#",
+	} {
+		if resolved := parser.resolveURL(href); resolved != "" {
+			t.Errorf("resolveURL(%q) = %q, want empty", href, resolved)
+		}
+	}
+	for _, href := range []string{"javascript", "data/x", "/mailto:x", "telephone:1"} {
+		if parser.resolveURL(href) == "" {
+			t.Errorf("resolveURL(%q) is empty, want a URL", href)
+		}
+	}
+}

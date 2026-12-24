@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"io"
+	"slices"
 
 	"github.com/nao1215/onionscan/internal/model"
 )
@@ -100,11 +101,7 @@ func (w *JSONWriter) writeJSON(v interface{}) (int, error) {
 
 	// Add trailing newline for better terminal output without extending the
 	// marshaler-owned buffer in place.
-	terminated := make([]byte, len(data)+1)
-	copy(terminated, data)
-	terminated[len(data)] = '\n'
-
-	return w.output.Write(terminated)
+	return w.output.Write(slices.Concat(data, []byte{'\n'}))
 }
 
 // JSONReport is a wrapper for the full report with additional metadata.
