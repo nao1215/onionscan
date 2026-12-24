@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,6 +69,60 @@ func TestEmailAnalyzer(t *testing.T) {
 			t.Errorf("expected 1 unique finding, got %d", len(findings))
 		}
 	})
+
+	contentTests := []struct {
+		name     string
+		snapshot string
+		want     []string
+	}{
+		{"postgres URL credentials", "postgres://shop:1ByAx3MjDjBvDmMt@db.example.net/orders", nil},
+		{"https URL credentials", `<a href="https://user:pass@www.example.net/">x</a>`, nil},
+		{"upper-case scheme", "HTTPS://user:pass@www.example.net/", nil},
+		{"redis URL without user name", "redis://:pass@cache.example.net", nil},
+		{"mongodb+srv URL credentials", "mongodb+srv://user:pass@cluster.example.net/db", nil},
+		{"amqp URL with port", "amqp://user:pass@mq.example.net:5672/vhost", nil},
+		{"URL with user name only", "ssh://deploy@git.example.net/repo", nil},
+		{"percent-encoded at sign in password", "postgres://shop:p%40ss@db.example.net/orders", nil},
+		{"raw at sign in password", "postgres://shop:pa.example.com@ss@db.example.net/orders", nil},
+		{"URL credentials with escaped slashes", `{"dsn":"https:\/\/user:pass@www.example.net\/"}`, nil},
+		{"mailto link", `<a href="mailto:alice@shop.example.net">x</a>`, []string{"alice@shop.example.net"}},
+		{"mailto link with slashes", `<a href="mailto://alice@shop.example.net">x</a>`, []string{"alice@shop.example.net"}},
+		{"email in text", "Write to alice@shop.example.net.", []string{"alice@shop.example.net"}},
+		{"email in URL query", "https://x.example/?to=bob@example.org", []string{"bob@example.org"}},
+		{"email in URL query without path", "https://x.example?to=bob@example.org", []string{"bob@example.org"}},
+		{"email in URL path", "https://x.example/u/bob@example.org", []string{"bob@example.org"}},
+		{"email in URL fragment", "https://x.example#bob@example.org", []string{"bob@example.org"}},
+		{"email after URL in HTML-escaped JSON", `data-x="{&quot;url&quot;:&quot;https://x.example&quot;,&quot;mail&quot;:&quot;bob@example.org&quot;}"`, []string{"bob@example.org"}},
+		{"URL credentials and email on one page", "postgres://shop:pass@db.example.net/orders alice@shop.example.net", []string{"alice@shop.example.net"}},
+		{"URL credentials with email in query", "https://user:pass@x.example/?to=bob@example.org", []string{"bob@example.org"}},
+	}
+	for _, tt := range contentTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := &AnalysisData{
+				HiddenService: "test.onion",
+				Pages:         []*model.Page{{URL: "http://test.onion/", Snapshot: tt.snapshot}},
+				Report:        model.NewOnionScanReport("test.onion"),
+			}
+
+			findings, err := NewEmailAnalyzer().Analyze(context.Background(), data)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			var got []string
+			for _, f := range findings {
+				got = append(got, f.Value)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("findings = %q, want %q", got, tt.want)
+			}
+			if reported := data.Report.AnonymityReport.EmailAddresses; !slices.Equal(reported, tt.want) {
+				t.Errorf("reported email addresses = %q, want %q", reported, tt.want)
+			}
+		})
+	}
 
 	t.Run("rates corporate emails higher", func(t *testing.T) {
 		t.Parallel()
